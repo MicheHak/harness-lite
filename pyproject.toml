@@ -1,0 +1,20 @@
+[project]
+name = "harness-lite"
+version = "0.1.0"
+description = "Run Claude Code one task per turn, and verify every turn: tests, frozen spec, independent review."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+harness-lite = "harness_lite.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["harness_lite"]
+
+[tool.setuptools.package-data]
+harness_lite = ["templates/*"]

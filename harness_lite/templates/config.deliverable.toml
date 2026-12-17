@@ -1,0 +1,36 @@
+# harness-lite — campaign settings for a deliverable (video, email, document...).
+# Unknown keys are refused.
+kind = "deliverable"
+
+# REQUIRED. The file(s) to produce (globs). They must exist at the end.
+deliverables = ["out/*"]
+
+# Optional: builds what the judge looks at (render a video, extract frames,
+# export a PDF...). Run by the loop before the checks and the judge.
+render_cmd = ""
+# Optional objective checks (length, format, duration, resolution...); green = exit 0.
+check_cmd = ""
+
+# The level to reach: reference files (globs), frozen. With a reference, the
+# finished work is also compared blind, side by side: it must win or tie twice.
+reference_paths = []
+# What to compare with the reference (globs); default: the deliverables.
+compare_paths = []
+blind_compare = true
+blind_allow_equal = true
+
+# The harsh judge scores every criterion of harness/RUBRIC.md out of 10;
+# below this score on any criterion, the work comes back.
+judge_min_score = 8
+review_max_rounds = 5
+
+# Budgets
+max_turns = 30
+max_cost_usd = 15.0
+max_minutes = 300
+turn_timeout = 1800
+check_timeout = 900
+
+# Models ("" = CLI default)
+model = ""
+review_model = ""

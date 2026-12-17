@@ -1,0 +1,37 @@
+# harness-lite — campaign settings. Unknown keys are refused.
+
+kind = "code"
+
+# REQUIRED. The checks the loop runs itself after every turn (tests, lint, build);
+# green = exit code 0.
+check_cmd = "pytest -q"
+
+# Recommended: lists the tests, so deleting one to go green stops the campaign (exit 3).
+# Each line of its output matching test_count_pattern is one test, tracked by name.
+test_count_cmd = "pytest --collect-only -q"
+test_count_pattern = "::"
+
+# Optional suite the agent never sees, run once at the end (red = exit 23).
+acceptance_cmd = ""
+
+# Budgets
+max_turns = 40
+max_cost_usd = 25.0
+max_minutes = 600
+turn_timeout = 1800      # seconds per agent call
+check_timeout = 1800
+
+# Independent review of every change (read-only)
+review = true
+review_max_rounds = 3
+
+# Models ("" = CLI default)
+model = ""
+review_model = ""
+
+# More frozen files, besides harness/SPEC.md (e.g. a hidden acceptance test)
+protected_paths = []
+# Tools to refuse on top of the defaults (git history commands, sudo, web)
+extra_disallowed_tools = []
+allow_web = false
+allow_main_branch = false
