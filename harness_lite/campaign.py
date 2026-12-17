@@ -22,7 +22,10 @@ import random
 import re
 import shutil
 import signal
+import subprocess
+import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -60,6 +63,7 @@ LOG_FILES = ("harness/PROGRESS.md", "harness/DECISIONS.md")
 _VERDICT = re.compile(r"^\s*VERDICT:\s*(CLEAN|ACCEPT|FIXES)\s*$", re.M)
 _SCORE = re.compile(r"^\s*SCORE:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)\s*/\s*10", re.M)
 _PREF = re.compile(r"^\s*PREFERENCE:\s*(A|B|EQUAL)\b", re.M)
+_CHOICE = re.compile(r"^\s*CHOICE:\s*(\d+)\b", re.M)
 
 
 class Stop(Exception):
@@ -93,6 +97,8 @@ class State:
     pending_fixes: str = ""
     blocked_question: str = ""
     research_done: bool = False
+    fanout_done: bool = False
+    proposals: list = field(default_factory=list)
     reviews: list = field(default_factory=list)
     deferred: list = field(default_factory=list)
 
@@ -166,13 +172,14 @@ class Campaign:
         lock.write_text(str(os.getpid()))
         return True
 
-    def _expand(self, patterns: list[str]) -> list[str]:
+    def _expand(self, patterns: list[str], root: Path | None = None) -> list[str]:
         """Repository-relative files matching the glob patterns, in order."""
+        root = root or self.repo
         out: list[str] = []
         for pat in patterns:
-            for p in sorted(glob.glob(str(self.repo / pat), recursive=True)):
+            for p in sorted(glob.glob(str(root / pat), recursive=True)):
                 if os.path.isfile(p):
-                    rel = os.path.relpath(p, self.repo)
+                    rel = os.path.relpath(p, root)
                     if rel not in out:
                         out.append(rel)
         return out
@@ -327,13 +334,13 @@ class Campaign:
         if cfg.max_minutes and minutes >= cfg.max_minutes:
             raise Stop(14, f"{minutes:.0f} min, limit {cfg.max_minutes} min")
 
-    def _run_checks(self, label: str) -> verify.TestRun:
+    def _run_checks(self, label: str, cwd: Path | None = None) -> verify.TestRun:
         """render_cmd, then check_cmd; green only if both exit 0. None set: green."""
         cfg = self.cfg
         for name, cmd, retries in (("render", cfg.render_cmd, 0), ("checks", cfg.check_cmd, cfg.check_retries)):
             if not cmd.strip():
                 continue
-            r = verify.run_suite(cmd, str(self.repo), str(self.logs / f"{name}-{label}.log"),
+            r = verify.run_suite(cmd, str(cwd or self.repo), str(self.logs / f"{name}-{label}.log"),
                                  cfg.check_timeout, retries, self.should_stop)
             if r.stopped:
                 raise Stop(130, f"stop requested during {name}")
@@ -479,10 +486,15 @@ class Campaign:
             self.say(f"── turn {st.turns}/{cfg.max_turns} · {label} · "
                      f"{task_id if current else '-'} · {done_n}/{len(tasks)} done")
             t0 = time.monotonic()
-            run = agent.run(cfg.claude_bin, prompt, str(self.repo), str(self.logs / f"turn-{st.turns:03d}.jsonl"),
-                            max_turns=cfg.agent_max_turns, timeout=cfg.turn_timeout, deny=cfg.worker_deny(),
-                            model=cfg.model, should_stop=self.should_stop)
-            self._spend(run)
+            run = None
+            if cfg.proposals > 1 and not st.fanout_done and label == "task":
+                run = self._fan_out(prompt)  # None: no proposal passed, one ordinary turn instead
+            if run is None:
+                run = agent.run(cfg.claude_bin, prompt, str(self.repo),
+                                str(self.logs / f"turn-{st.turns:03d}.jsonl"),
+                                max_turns=cfg.agent_max_turns, timeout=cfg.turn_timeout, deny=cfg.worker_deny(),
+                                model=cfg.model, should_stop=self.should_stop)
+                self._spend(run)
             self.answer = ""
             st.blocked_question = ""
             self.event("turn", turn=st.turns, task=task_id, mode=label, ok=run.ok, subtype=run.subtype,
@@ -497,6 +509,122 @@ class Campaign:
                 self.save()
                 raise Stop(19, run.blocked)
             self._after_turn(run)
+
+    # ── fan-out / fan-in ────────────────────────────────────────────────────
+    def _fan_out(self, prompt: str) -> agent.AgentRun | None:
+        """N workers do the first task in parallel, each in its own worktree;
+        the loop vets each, a blind judge picks one, and only the winner's
+        changes land in the work tree, to go through the ordinary turn."""
+        cfg, st = self.cfg, self.st
+        n = cfg.proposals
+        gitops.git(self.repo, "worktree", "prune")
+        tmp = Path(tempfile.mkdtemp(prefix="harness-lite-"))
+        trees = [tmp / str(i) for i in range(1, n + 1)]
+        try:
+            for t in trees:
+                gitops.git(self.repo, "worktree", "add", "--detach", str(t), st.head)
+            self.say(f"… fan-out: {n} proposals in parallel")
+
+            def work(i: int, t: Path) -> agent.AgentRun:
+                return agent.run(cfg.claude_bin, prompt + prompts.PROPOSAL.format(i=i, n=n), str(t),
+                                 str(self.logs / f"turn-{st.turns:03d}-p{i}.jsonl"),
+                                 max_turns=cfg.agent_max_turns, timeout=cfg.turn_timeout,
+                                 deny=cfg.worker_deny(), model=cfg.model, should_stop=self.should_stop)
+
+            with ThreadPoolExecutor(n) as pool:
+                runs = list(pool.map(work, range(1, n + 1), trees))
+            for r in runs:
+                self._spend(r)
+            if any(r.stopped for r in runs):
+                raise Stop(130, "stop requested during the fan-out")
+            st.proposals, valid = [], []
+            for i, (t, r) in enumerate(zip(trees, runs), 1):
+                problem = self._proposal_problem(i, t, r)
+                self.say(f"   proposal {i}: {r.subtype} · {r.cost_usd:.2f} $ — {problem or 'valid'}")
+                st.proposals.append({"proposal": i, "valid": not problem, "problem": problem,
+                                     "cost_usd": r.cost_usd, "summary": r.summary})
+                if not problem:
+                    valid.append(i)
+                    for rel in self._expand(cfg.deliverables, t):  # kept for the caller
+                        dest = self.logs / "proposals" / str(st.turns) / str(i) / rel
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(t / rel, dest)
+            if not valid:
+                asked = [r for r in runs if r.blocked]
+                if asked:
+                    return asked[0]  # nothing landed: the loop stops with the question
+                st.fanout_done = True
+                self.say("⚠ no proposal passed: one ordinary turn instead")
+                return None
+            win = valid[0] if len(valid) == 1 else self._pick(valid, trees)
+            st.proposals[win - 1]["winner"] = True
+            self.say(f"✔ fan-in: proposal {win} kept")
+            t = trees[win - 1]
+            gitops.git(t, "add", "-A")
+            patch = gitops.git(t, "diff", "--cached", "--binary", st.head)
+            r = subprocess.run(["git", "apply", "--binary", "-"], cwd=self.repo, input=patch,
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                raise Stop(7, f"the winning proposal did not apply: {r.stderr.strip()}")
+            st.fanout_done = True
+            self.event("fan_in", turn=st.turns, winner=win, proposals=st.proposals)
+            self.save()
+            return runs[win - 1]
+        finally:
+            for t in trees:
+                gitops.git(self.repo, "worktree", "remove", "--force", str(t), check=False)
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _proposal_problem(self, i: int, t: Path, run: agent.AgentRun) -> str:
+        """Why a proposal cannot be kept, or ''. The same guards as a turn."""
+        st = self.st
+        if run.blocked:
+            return f"asked: {run.blocked}"
+        if gitops.head(t) != st.head:
+            return "moved HEAD"
+        touched = [p for p, seal in st.seals.items() if _sha256(t / p) != seal]
+        if touched:
+            return f"modified frozen {', '.join(touched)}"
+        if not gitops.is_dirty(t):
+            return "changed nothing" if run.ok else f"agent failed ({run.subtype})"
+        if not self._expand(self.cfg.deliverables, t):
+            return "no deliverable"
+        if not self._run_checks(f"turn-{st.turns:03d}-p{i}", cwd=t).green:
+            return "checks red"
+        return ""
+
+    def _pick(self, valid: list[int], trees: list[Path]) -> int:
+        """Blind fan-in: the valid proposals, shuffled into numbered folders."""
+        cfg, st = self.cfg, self.st
+        order = random.sample(valid, len(valid))
+        d = self.logs / "fanin" / str(st.turns)
+        shutil.rmtree(d, ignore_errors=True)
+        listing = []
+        for k, i in enumerate(order, 1):
+            (d / str(k)).mkdir(parents=True)
+            names = []
+            for j, rel in enumerate(self._expand(cfg.deliverables, trees[i - 1]), 1):
+                name = f"{j:02d}{Path(rel).suffix}"
+                shutil.copyfile(trees[i - 1] / rel, d / str(k) / name)
+                names.append(f"`{k}/{name}`")
+            listing.append(f"{k}: {', '.join(names)}")
+        prompt = prompts.PICK.format(
+            n=len(order), spec=(self.h / "SPEC.md").read_text(errors="replace"),
+            rubric=(self.h / "RUBRIC.md").read_text(errors="replace") if (self.h / "RUBRIC.md").is_file()
+            else "(no rubric: judge overall quality for the brief)",
+            listing="\n".join(listing))
+        for _attempt in (1, 2):
+            self._check_stop()
+            run = agent.run(cfg.claude_bin, prompt, str(d), str(d / "judge.jsonl"),
+                            max_turns=cfg.review_max_turns, timeout=cfg.turn_timeout,
+                            deny=BLIND_DENY, model=cfg.review_model, should_stop=self.should_stop)
+            self._spend(run)
+            if run.stopped:
+                raise Stop(130, "stop requested during the fan-in")
+            found = [int(c) for c in _CHOICE.findall(run.text) if 1 <= int(c) <= len(order)]
+            if found:
+                return order[found[-1] - 1]
+        raise Stop(22, f"the fan-in judge gave no valid CHOICE; see {d / 'judge.jsonl'}")
 
     def _after_turn(self, run: agent.AgentRun | None) -> None:
         cfg, st = self.cfg, self.st
@@ -816,6 +944,7 @@ class Campaign:
             "tokens": st.tokens,
             "reviews": st.reviews[-30:],
             "reservations": st.deferred,
+            "proposals": st.proposals,
             "pending_fixes": st.pending_fixes,
             "blocked_question": st.blocked_question,
             "uncommitted_changes": self._dirty_or_none(),

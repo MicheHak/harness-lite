@@ -32,6 +32,8 @@ None of this is malice: it is the shortest path to "done" for a model that grade
 
 **Before the first turn (optional, `research = true`): research.** One agent with web access fans out sub-agents in parallel (Claude Code's own Task tool) on three questions — the best existing work of the same kind, the quality criteria experts use, the common pitfalls. It writes `harness/RESEARCH.md` with its sources, saves 1–3 reference examples to `harness/reference/`, and adds concrete criteria to `RUBRIC.md`. If a choice belongs to you (no suitable reference, two directions, a missing fact), it asks instead (exit 19). It may write nothing else (exit 25 otherwise). Its output is committed, then **frozen with the brief**: the work is judged against it.
 
+**The first task, several times (optional, `proposals = N`, deliverables only): fan-out / fan-in.** N agents do the first task in parallel, each in its own git worktree, each told to take a clear direction of its own. The loop vets every proposal with the same guards as a turn (frozen files, HEAD, deliverables present, checks green) and drops the ones that break them. A blind judge then sees the survivors in shuffled, numbered folders and keeps the best base; only that proposal's changes enter the branch, then go through the ordinary turn below. Every proposal's files are kept in `harness/logs/proposals/`. Costs N worker calls plus one judge call.
+
 Every turn:
 
 1. **The agent does one task** from `harness/TODO.md` and checks its box. It does not commit: git history commands are refused to it.
@@ -142,6 +144,7 @@ Written at every stop, for whoever handed the task over — a person, a script, 
 | `judge_min_score` | 8 | Any rubric score below it sends the work back |
 | `blind_compare`, `blind_allow_equal` | true, true | Blind A/B against the reference; whether a tie passes |
 | `research` | false (true in the deliverable template) | Research step before the first turn: prior art, references, criteria — web allowed for it only |
+| `proposals` | 1 | Deliverables: N proposals (2–5) of the first task in parallel, the best kept by a blind judge |
 | `review`, `review_max_rounds` | true, 3 | Independent judgement; rounds before fixes become reservations |
 | `acceptance_cmd` | `""` | A final suite the agent never sees (red ⇒ exit 23) |
 | `max_turns`, `max_cost_usd`, `max_minutes` | 40, 25, 600 | Budgets (0 = no limit for cost and time) |
@@ -193,7 +196,6 @@ The tests run the real loop against `tests/fake_claude.py`, a scripted stand-in 
 
 ## Roadmap
 
-- **Fan-out / fan-in** — several proposals in parallel, compared blind, the best one refined.
 - **MCP server** — so Claude Code (or any MCP client) can hand a task over and fetch the result: `submit_task`, `get_status`, `get_result`, `answer`, `cancel`.
 
 ## License

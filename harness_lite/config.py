@@ -47,6 +47,7 @@ class Config:
     blind_compare: bool = True
     blind_allow_equal: bool = True
     research: bool = False
+    proposals: int = 1
     max_turns: int = 40
     max_cost_usd: float = 25.0
     max_minutes: int = 600
@@ -117,4 +118,8 @@ def load(path) -> Config:
         raise ConfigError(f"{path}: `deliverables` is required for kind = \"deliverable\"")
     if not 0 <= cfg.judge_min_score <= 10:
         raise ConfigError(f"{path}: `judge_min_score` must be between 0 and 10")
+    if not 1 <= cfg.proposals <= 5:
+        raise ConfigError(f"{path}: `proposals` must be between 1 and 5")
+    if cfg.proposals > 1 and cfg.is_code:
+        raise ConfigError(f"{path}: `proposals` > 1 is for kind = \"deliverable\"")
     return cfg

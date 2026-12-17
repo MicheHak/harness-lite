@@ -24,6 +24,10 @@ blind_allow_equal = true
 # then frozen. Costs one extra agent call with sub-agents.
 research = true
 
+# Fan-out: N agents (2-5) do the first task in parallel, each its own way; a
+# blind judge keeps the best one, which the loop then refines. 1 = off.
+proposals = 1
+
 # The harsh judge scores every criterion of harness/RUBRIC.md out of 10;
 # below this score on any criterion, the work comes back.
 judge_min_score = 8

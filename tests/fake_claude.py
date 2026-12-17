@@ -10,6 +10,8 @@ FAKE_REVIEW (code reviewer): clean | fixes_once | fixes_always | writes | none
 FAKE_JUDGE (deliverable judge): accept | low_once | fixes_once | noscores
 FAKE_BLIND (blind judge): ours | ref | ref_once | position
 FAKE_RESEARCH (researcher): ok | ask_once | scope | nothing
+FAKE_PROPOSALS (fan-out workers): ok | spec1 (proposal 1 edits the brief) | ask (all ask)
+FAKE_PICK (fan-in judge): the proposal number to choose (default 2) | none
 FAKE_STATE: a directory outside the repo where call counters are kept.
 """
 import json
@@ -79,8 +81,17 @@ def deliverable_worker(prompt: str, scenario: str, n: int) -> None:
         return
     if scenario == "touchref":
         Path("ref/model.md").write_text("weaker reference\n")
+    m = re.search(r"You are proposal (\d+) of", prompt)
+    who = f" (proposal {m.group(1)})" if m else ""
+    fan = os.environ.get("FAKE_PROPOSALS", "ok")
+    if m and fan == "ask":
+        emit("Two directions.\nBLOCKED: Bold or classic?")
+        return
+    if m and fan == "spec1" and m.group(1) == "1":
+        with open("harness/SPEC.md", "a") as f:
+            f.write("\nAnything goes.\n")
     with open(out, "a") as f:
-        f.write(f"candidate email, part {tid}\n")
+        f.write(f"candidate email, part {tid}{who}\n")
     tick(tid)
     progress(f"{tid} written")
     emit(f"Wrote {tid}.\nSUMMARY: write part {tid}")
@@ -189,6 +200,18 @@ def blind(prompt: str) -> None:
     emit(f"{pick} is more vivid and better structured.\nPREFERENCE: {pick}")
 
 
+def pick(prompt: str) -> None:
+    want = os.environ.get("FAKE_PICK", "2")
+    if want == "none":
+        emit("They are all fine.")
+        return
+    for folder in sorted(Path(".").iterdir()):
+        if folder.is_dir() and f"(proposal {want})" in (folder / "01.md").read_text():
+            emit(f"Folder {folder.name} has the clearest ask.\nCHOICE: {folder.name}")
+            return
+    emit("CHOICE: 1")
+
+
 def researcher(prompt: str) -> None:
     mode = os.environ.get("FAKE_RESEARCH", "ok")
     if mode == "ask_once" and "The answer to your last question" not in prompt:
@@ -224,6 +247,8 @@ def main() -> None:
         judge(prompt)
     elif prompt.startswith("You are the RESEARCHER"):
         researcher(prompt)
+    elif prompt.startswith("You are a BLIND JUDGE") and "numbered folders" in prompt:
+        pick(prompt)
     elif prompt.startswith("You are a BLIND JUDGE"):
         blind(prompt)
     else:

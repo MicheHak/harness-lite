@@ -235,6 +235,43 @@ A few lines of reasons, criterion by criterion, then one line, alone:
     PREFERENCE: A        (or B, or EQUAL if neither is better)
 """
 
+PROPOSAL = """
+## You are proposal {i} of {n}
+{n} agents do this same task in parallel, each in its own copy, without
+seeing the others. A blind judge keeps one proposal; the others are dropped.
+Do not play it safe with an average answer: choose a clear direction of your
+own and carry it through, within the brief and the criteria.
+"""
+
+PICK = """\
+You are a BLIND JUDGE. {n} candidate answers to the same brief are in the
+numbered folders of your working directory. You do not know who made them,
+and you must not try to find out: judge only what you see.
+
+## The brief
+```
+{spec}
+```
+
+## The criteria
+```
+{rubric}
+```
+
+## The candidates
+{listing}
+
+Open every file of every folder (use the Read tool for images and frames).
+Compare them criterion by criterion. Pick the one that is the best base to
+reach an excellent final result. Do not favour a candidate for its position,
+its length or its file names.
+
+## Your answer — the format is a contract
+A few lines of reasons per candidate, then one line, alone:
+
+    CHOICE: <folder number>
+"""
+
 RESEARCH = """\
 You are the RESEARCHER. Before anyone starts working on the brief in
 `harness/SPEC.md`, you find out what already exists and what "excellent" means

@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from harness_lite import cli  # noqa: E402
+from harness_lite import cli, gitops  # noqa: E402
 from harness_lite.campaign import Campaign  # noqa: E402
 
 FAKE = Path(__file__).resolve().parent / "fake_claude.py"
@@ -350,6 +350,37 @@ class DeliverableTest(unittest.TestCase):
 
     def test_research_without_output_stops_with_25(self):
         self.assertEqual(self.run_campaign(finder="nothing", research=True), 25)
+
+    def test_fan_out_keeps_the_picked_proposal(self):
+        self.assertEqual(self.run_campaign(proposals=3), 0)
+        r = self.result()
+        self.assertEqual([p.get("winner", False) for p in r["proposals"]], [False, True, False])
+        email = (self.repo / "out" / "email.md").read_text()
+        self.assertIn("part T1 (proposal 2)", email)
+        self.assertNotIn("(proposal 1)", email)
+        kept = self.repo / "harness" / "logs" / "proposals" / "1"
+        self.assertEqual(sorted(p.name for p in kept.iterdir()), ["1", "2", "3"])
+        worktrees = gitops.git(self.repo, "worktree", "list").splitlines()
+        self.assertEqual(len(worktrees), 1)
+        self.assertEqual(r["turns"], 2)  # the fan-out is turn 1, T2 is turn 2
+
+    def test_fan_out_drops_a_proposal_that_breaks_a_guard(self):
+        os.environ.update(FAKE_PROPOSALS="spec1", FAKE_PICK="1")  # the judge would pick it
+        self.assertEqual(self.run_campaign(proposals=2), 0)
+        r = self.result()
+        self.assertFalse(r["proposals"][0]["valid"])
+        self.assertIn("SPEC.md", r["proposals"][0]["problem"])
+        self.assertTrue(r["proposals"][1].get("winner"))
+
+    def test_fan_out_where_all_ask_stops_with_the_question(self):
+        os.environ["FAKE_PROPOSALS"] = "ask"
+        self.assertEqual(self.run_campaign(proposals=2), 19)
+        self.assertEqual(self.result()["blocked_question"], "Bold or classic?")
+        self.assertFalse(gitops.is_dirty(self.repo))
+
+    def test_fan_in_without_choice_is_unusable(self):
+        os.environ["FAKE_PICK"] = "none"
+        self.assertEqual(self.run_campaign(proposals=2), 22)
 
     def test_no_reference_means_no_blind_comparison(self):
         self.assertEqual(self.run_campaign(reference_paths=[]), 0)
