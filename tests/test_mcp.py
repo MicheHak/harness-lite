@@ -106,6 +106,10 @@ class McpTest(unittest.TestCase):
         self.assertTrue(self.call("submit_task", brief="x", kind="code")[1])  # no repo, no check
         self.assertTrue(self.call("get_status", task_id="../etc")[1])
         self.assertTrue(self.call("answer", task_id="nope", answer="a")[1])
+        os.environ["HARNESS_CLAUDE_BIN"] = "no-such-claude-binary"
+        out, err = self.call("submit_task", brief="x")
+        self.assertTrue(err)
+        self.assertIn("not found", out["error"])
 
 
 if __name__ == "__main__":

@@ -55,10 +55,11 @@ Requirements: Linux, Python ≥ 3.11, git, and the [`claude`](https://docs.claud
 
 ```bash
 git clone https://github.com/MicheHak/harness-lite.git ~/tools/harness-lite
-pipx install -e ~/tools/harness-lite        # or, in a virtualenv: pip install -e ~/tools/harness-lite
+python3 -m venv ~/tools/harness-lite/.venv && ~/tools/harness-lite/.venv/bin/pip install -q -e ~/tools/harness-lite
+mkdir -p ~/.local/bin && ln -sf ~/tools/harness-lite/.venv/bin/harness-lite ~/.local/bin/harness-lite
 ```
 
-No dependency to install: `PYTHONPATH=~/tools/harness-lite python3 -m harness_lite …` works as well.
+`pipx install -e ~/tools/harness-lite` does the same if you have pipx. No dependency to install: `PYTHONPATH=~/tools/harness-lite python3 -m harness_lite …` works as well. To update: `git -C ~/tools/harness-lite pull`.
 
 ### Code
 
@@ -112,9 +113,13 @@ The engine is installed once; a project only holds its `harness/` folder. Runtim
 `harness-lite mcp` serves the engine as MCP tools over stdio, so Claude Code (or any MCP client) can hand a task over and fetch the result when it is done. On the machine that runs the campaigns, Claude Code must be installed and logged in; nothing else to set up.
 
 ```bash
-claude mcp add harness-lite -- harness-lite mcp                    # engine on this machine
-claude mcp add harness-lite -- ssh -T my-vps harness-lite mcp      # engine on a VPS: ssh is the authentication
+# engine on this machine
+claude mcp add --scope user harness-lite -- harness-lite mcp
+# engine on a VPS, from your own computer: ssh is the authentication
+claude mcp add --scope user harness-lite -- ssh -T me@my-vps .local/bin/harness-lite mcp
 ```
+
+Over ssh, give the path (relative to the remote home): a command run by ssh does not read `~/.bashrc`, so `~/.local/bin` is not on its PATH. The server adds it for the `claude` it launches. Check from your computer with `ssh -T me@my-vps .local/bin/harness-lite codes`, then `claude mcp list`.
 
 | Tool | What it does |
 |---|---|

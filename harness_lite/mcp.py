@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -90,6 +92,11 @@ class ToolError(Exception):
 
 class Server:
     def __init__(self, home: Path | None = None):
+        # Over `ssh host cmd` the shell is not interactive: ~/.bashrc does not put
+        # ~/.local/bin (where Claude Code installs itself) on PATH.
+        local_bin = str(Path.home() / ".local" / "bin")
+        if local_bin not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = local_bin + os.pathsep + os.environ.get("PATH", "")
         self.home = Path(home or os.environ.get("HARNESS_LITE_HOME") or Path.home() / ".harness-lite")
         self.tasks = self.home / "tasks"
         self.children: dict[str, subprocess.Popen] = {}
@@ -151,6 +158,9 @@ class Server:
                     repo: str = "", check_cmd: str = "", render_cmd: str = "", tasks: list | None = None,
                     rubric: list | None = None, references: list | None = None, research: bool | None = None,
                     proposals: int = 1, max_cost_usd: float = 10, model: str = "") -> dict:
+        claude = shlex.split(os.environ.get("HARNESS_CLAUDE_BIN", "claude"))[0]
+        if not shutil.which(claude):
+            raise ToolError(f"`{claude}` not found on this server: install Claude Code and log in first")
         if kind not in DEFAULT_TASKS:
             raise ToolError("kind must be deliverable or code")
         if not brief.strip():
