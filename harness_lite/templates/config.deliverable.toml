@@ -19,6 +19,11 @@ compare_paths = []
 blind_compare = true
 blind_allow_equal = true
 
+# Before working: sub-agents search the web for prior art, references and quality
+# criteria (or ask you). RESEARCH.md, harness/reference/ and RUBRIC.md are
+# then frozen. Costs one extra agent call with sub-agents.
+research = true
+
 # The harsh judge scores every criterion of harness/RUBRIC.md out of 10;
 # below this score on any criterion, the work comes back.
 judge_min_score = 8

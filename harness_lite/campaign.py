@@ -48,10 +48,14 @@ EXIT = {
     22: "the review is unavailable",
     23: "complete, but the acceptance suite is red",
     24: "finished, but the quality bar was not met: reservations in result.json",
+    25: "the research step touched files outside its scope",
     130: "stopped on request",
 }
 
 HARNESS_DIR = "harness"
+REFERENCE_DIR = "harness/reference"
+# What the research step may write; everything else is the work's.
+RESEARCH_SCOPE = ("harness/RESEARCH.md", "harness/RUBRIC.md", "harness/DECISIONS.md", REFERENCE_DIR + "/")
 LOG_FILES = ("harness/PROGRESS.md", "harness/DECISIONS.md")
 _VERDICT = re.compile(r"^\s*VERDICT:\s*(CLEAN|ACCEPT|FIXES)\s*$", re.M)
 _SCORE = re.compile(r"^\s*SCORE:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)\s*/\s*10", re.M)
@@ -88,6 +92,7 @@ class State:
     review_round: int = 0
     pending_fixes: str = ""
     blocked_question: str = ""
+    research_done: bool = False
     reviews: list = field(default_factory=list)
     deferred: list = field(default_factory=list)
 
@@ -172,6 +177,9 @@ class Campaign:
                         out.append(rel)
         return out
 
+    def _refs(self) -> list[str]:
+        return self._expand(list(self.cfg.reference_paths) + [REFERENCE_DIR + "/**/*"])
+
     def _spend(self, run: agent.AgentRun) -> None:
         self.st.cost_usd += run.cost_usd
         self.st.tokens += run.tokens
@@ -193,6 +201,8 @@ class Campaign:
             if check_only:
                 raise Stop(0, "preflight passed")
             self._started = True
+            if self.cfg.research and not self.st.research_done:
+                self._research()
             self._settle()
             self._loop()
         except Stop as s:
@@ -281,7 +291,9 @@ class Campaign:
         paths = [f"{HARNESS_DIR}/SPEC.md"]
         if (self.h / "RUBRIC.md").is_file():
             paths.append(f"{HARNESS_DIR}/RUBRIC.md")
-        paths += list(self.cfg.protected_paths) + self._expand(self.cfg.reference_paths)
+        if (self.h / "RESEARCH.md").is_file():
+            paths.append(f"{HARNESS_DIR}/RESEARCH.md")
+        paths += list(self.cfg.protected_paths) + self._refs()
         return list(dict.fromkeys(paths))
 
     def _todo_text(self) -> str:
@@ -358,6 +370,59 @@ class Campaign:
                           "work left uncommitted for a human to inspect")
         st.tests, st.declared_drops = now, declared
 
+    # ── research ────────────────────────────────────────────────────────────
+    def _outside_research_scope(self) -> list[str]:
+        return [p for p in gitops.changed_paths(self.repo)
+                if not any(p == a or (a.endswith("/") and p.startswith(a)) for a in RESEARCH_SCOPE)]
+
+    def _research(self) -> None:
+        """One agent, web allowed, fans out its own sub-agents (Task tool) to
+        find prior art, references and quality criteria, or asks a question.
+        Its output is committed, then frozen with the brief."""
+        cfg, st = self.cfg, self.st
+        spec = f"{HARNESS_DIR}/SPEC.md"
+        st.seals = {spec: st.seals.get(spec) or _sha256(self.repo / spec)}  # RUBRIC may still change
+        given = self._refs()
+        prompt = prompts.RESEARCH.format(
+            given=", ".join(f"`{p}`" for p in given) if given else "none",
+            ref_dir=REFERENCE_DIR, kind=cfg.kind)
+        if self.answer:
+            prompt += prompts.ANSWER.format(answer=self.answer)
+        stray = self._outside_research_scope()
+        if stray:  # checked before paying for the run: the research commit would sweep these in
+            raise Stop(25, f"uncommitted files outside the research scope: {', '.join(stray[:5])}; commit or remove them")
+        self.say("… research: prior art, references and quality criteria (web allowed)")
+        run = agent.run(cfg.claude_bin, prompt, str(self.repo), str(self.logs / "research.jsonl"),
+                        max_turns=cfg.agent_max_turns, timeout=cfg.turn_timeout,
+                        deny=cfg.worker_deny(web=True), model=cfg.model, should_stop=self.should_stop)
+        self._spend(run)
+        self.answer = ""
+        self.say(f"   research: {run.subtype} · {run.cost_usd:.2f} $")
+        if run.stopped:
+            raise Stop(130, "stop requested during research")
+        self._integrity()
+        outside = self._outside_research_scope()
+        if outside:
+            raise Stop(25, f"research wrote {', '.join(outside[:5])}; it may only write {', '.join(RESEARCH_SCOPE)}")
+        if run.blocked:
+            st.blocked_question = run.blocked
+            raise Stop(19, run.blocked)
+        st.blocked_question = ""
+        if not (self.h / "RESEARCH.md").is_file():
+            if not run.ok:
+                raise Stop(7, f"research failed ({run.subtype}); see harness/logs/research.jsonl")
+            raise Stop(25, "research ended without writing harness/RESEARCH.md")
+        found = [p for p in self._refs() if p not in given]
+        if gitops.is_dirty(self.repo):
+            st.head = gitops.commit_all(self.repo, f"research: {run.summary or 'prior art, references, criteria'}"[:90]
+                                        + f"\n\nharness-lite research, {len(found)} reference file(s) added")
+        st.seals = {p: _sha256(self.repo / p) for p in self._protected()}
+        st.research_done = True
+        self.event("research", sha=st.head, references=found, cost_usd=run.cost_usd)
+        self.say(f"✔ research committed and frozen: {len(found)} reference file(s) added, "
+                 f"{len(st.seals)} frozen file(s)")
+        self.save()
+
     # ── the loop ────────────────────────────────────────────────────────────
     def _settle(self) -> None:
         """On resume: judge what was committed but never judged, and verify
@@ -374,7 +439,7 @@ class Campaign:
         if cfg.is_code:
             rules = prompts.RULES_CODE.format(check_cmd=cfg.check_cmd)
         else:
-            refs = self._expand(cfg.reference_paths)
+            refs = self._refs()
             reference = prompts.REFERENCE.format(
                 paths=", ".join(f"`{p}`" for p in refs),
                 blind=prompts.BLIND_NOTE if self._blind_enabled() else "") if refs else ""
@@ -540,7 +605,7 @@ class Campaign:
                 diff=shown, truncated=truncated, previous=previous)
         files = self._expand(cfg.deliverables) + [p for p in self._expand(cfg.compare_paths)
                                                   if p not in self._expand(cfg.deliverables)]
-        refs = self._expand(cfg.reference_paths)
+        refs = self._refs()
         return prompts.JUDGE.format(
             spec=(self.h / "SPEC.md").read_text(errors="replace"),
             rubric=(self.h / "RUBRIC.md").read_text(errors="replace"),
@@ -630,14 +695,14 @@ class Campaign:
 
     def _blind_enabled(self) -> bool:
         cfg = self.cfg
-        return bool(cfg.blind_compare and cfg.reference_paths and (cfg.compare_paths or not cfg.is_code))
+        return bool(cfg.blind_compare and self._refs() and (cfg.compare_paths or not cfg.is_code))
 
     def _blind_compare(self) -> tuple[bool, str]:
         """Our work against the reference, anonymised as A/B, judged twice with
         the sides swapped. Ours must win (or tie, if allowed) both times."""
         cfg, st = self.cfg, self.st
         ours = self._expand(cfg.compare_paths or cfg.deliverables)
-        refs = self._expand(cfg.reference_paths)
+        refs = self._refs()
         if not ours:
             return False, "Blind comparison impossible: no deliverable file was found."
         first = random.random() < 0.5

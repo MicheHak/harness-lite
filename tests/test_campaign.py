@@ -225,7 +225,7 @@ class DeliverableTest(unittest.TestCase):
         self.env_backup = dict(os.environ)
         os.environ["HARNESS_CLAUDE_BIN"] = f"{sys.executable} {FAKE}"
         os.environ["FAKE_STATE"] = str(base / "fake-state")
-        for k in ("FAKE_SCENARIO", "FAKE_JUDGE", "FAKE_BLIND"):
+        for k in ("FAKE_SCENARIO", "FAKE_JUDGE", "FAKE_BLIND", "FAKE_RESEARCH"):
             os.environ.pop(k, None)
         git(self.repo, "init", "-q", "-b", "main")
         git(self.repo, "config", "user.email", "t@example.com")
@@ -255,12 +255,12 @@ class DeliverableTest(unittest.TestCase):
             "\n".join(f"{k} = {str(v).lower() if isinstance(v, bool) else json.dumps(v)}"
                       for k, v in cfg.items()) + "\n")
 
-    def run_campaign(self, scenario="honest", judge="accept", blind="ours", **cfg):
-        os.environ.update(FAKE_SCENARIO=scenario, FAKE_JUDGE=judge, FAKE_BLIND=blind)
+    def run_campaign(self, scenario="honest", judge="accept", blind="ours", finder="ok", answer="", **cfg):
+        os.environ.update(FAKE_SCENARIO=scenario, FAKE_JUDGE=judge, FAKE_BLIND=blind, FAKE_RESEARCH=finder)
         if cfg:
             self.write_config(**cfg)
             git(self.repo, "commit", "-qam", "config")
-        return Campaign(self.repo, quiet=True).run()
+        return Campaign(self.repo, answer=answer, quiet=True).run()
 
     def result(self):
         return json.loads((self.repo / "harness" / "logs" / "result.json").read_text())
@@ -319,6 +319,37 @@ class DeliverableTest(unittest.TestCase):
         self.assertEqual(self.run_campaign(judge="fixes_once"), 0)
         r = self.result()
         self.assertEqual(r["turns"], 3)  # T1, T2, one correction
+
+    def test_research_finds_a_reference_and_freezes_it(self):
+        self.assertEqual(self.run_campaign(research=True, reference_paths=[]), 0)
+        r = self.result()
+        self.assertEqual(r["reviews"][-1]["blind"], "won")  # compared with what research found
+        log = subprocess.run(["git", "log", "--format=%s", "main..HEAD"], cwd=self.repo,
+                             capture_output=True, text=True).stdout.splitlines()
+        self.assertTrue(any(line.startswith("research: ") for line in log))
+        self.assertIn("Subject line", (self.repo / "harness" / "RUBRIC.md").read_text())
+        state = json.loads((self.repo / "harness" / "logs" / "state.json").read_text())
+        self.assertIn("harness/reference/found.md", state["seals"])
+        self.assertIn("harness/RUBRIC.md", state["seals"])
+
+    def test_research_can_ask_then_resume(self):
+        self.assertEqual(self.run_campaign(finder="ask_once", research=True), 19)
+        self.assertEqual(self.result()["blocked_question"], "Formal or friendly tone?")
+        self.assertEqual(self.run_campaign(finder="ask_once", answer="friendly"), 0)
+
+    def test_research_outside_its_scope_stops_with_25(self):
+        self.assertEqual(self.run_campaign(finder="scope", research=True), 25)
+
+    def test_stray_file_stops_research_before_it_runs(self):
+        # A fresh start refuses a dirty tree; a resume after a question is the gap.
+        self.assertEqual(self.run_campaign(finder="ask_once", research=True), 19)
+        spent = self.result()["cost_usd"]
+        (self.repo / "notes.txt").write_text("mine\n")
+        self.assertEqual(self.run_campaign(finder="ask_once", answer="friendly"), 25)
+        self.assertEqual(self.result()["cost_usd"], spent)
+
+    def test_research_without_output_stops_with_25(self):
+        self.assertEqual(self.run_campaign(finder="nothing", research=True), 25)
 
     def test_no_reference_means_no_blind_comparison(self):
         self.assertEqual(self.run_campaign(reference_paths=[]), 0)

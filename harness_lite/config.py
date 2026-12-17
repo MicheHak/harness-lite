@@ -46,6 +46,7 @@ class Config:
     judge_min_score: int = 8
     blind_compare: bool = True
     blind_allow_equal: bool = True
+    research: bool = False
     max_turns: int = 40
     max_cost_usd: float = 25.0
     max_minutes: int = 600
@@ -72,8 +73,8 @@ class Config:
     def is_code(self) -> bool:
         return self.kind == "code"
 
-    def worker_deny(self) -> list[str]:
-        return WORKER_DENY + ([] if self.allow_web else WEB_DENY) + list(self.extra_disallowed_tools)
+    def worker_deny(self, web: bool = False) -> list[str]:
+        return WORKER_DENY + ([] if web or self.allow_web else WEB_DENY) + list(self.extra_disallowed_tools)
 
     def reviewer_deny(self) -> list[str]:
         return REVIEWER_DENY + ([] if self.allow_web else WEB_DENY) + list(self.extra_disallowed_tools)

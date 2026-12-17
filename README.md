@@ -30,6 +30,8 @@ None of this is malice: it is the shortest path to "done" for a model that grade
                                                                     result.json + exit code
 ```
 
+**Before the first turn (optional, `research = true`): research.** One agent with web access fans out sub-agents in parallel (Claude Code's own Task tool) on three questions — the best existing work of the same kind, the quality criteria experts use, the common pitfalls. It writes `harness/RESEARCH.md` with its sources, saves 1–3 reference examples to `harness/reference/`, and adds concrete criteria to `RUBRIC.md`. If a choice belongs to you (no suitable reference, two directions, a missing fact), it asks instead (exit 19). It may write nothing else (exit 25 otherwise). Its output is committed, then **frozen with the brief**: the work is judged against it.
+
 Every turn:
 
 1. **The agent does one task** from `harness/TODO.md` and checks its box. It does not commit: git history commands are refused to it.
@@ -80,7 +82,7 @@ Then fill in:
 - `harness/SPEC.md` — the brief: audience, goal, constraints.
 - `harness/RUBRIC.md` — the criteria the judge scores. Concrete beats vague: *"the call to action is in the first two sentences"* judges better than *"engaging"*.
 - `harness/TODO.md` — the steps, e.g. `- [ ] [T1] outline`, `- [ ] [T2] first draft`.
-- `harness/config.toml` — `deliverables = ["out/email.md"]`, and if you have one, `reference_paths = ["ref/*"]`: an example of the level you expect.
+- `harness/config.toml` — `deliverables = ["out/email.md"]`, and if you have one, `reference_paths = ["ref/*"]`: an example of the level you expect. No reference? Leave `research = true` (the default for deliverables): the research step looks for one, or asks you.
 
 For a video made with code (Remotion, Manim, HTML + ffmpeg…), let `render_cmd` render it and extract a few frames, and point `compare_paths` at the frames: the judge and the blind comparison look at images.
 
@@ -139,6 +141,7 @@ Written at every stop, for whoever handed the task over — a person, a script, 
 | `compare_paths` | deliverables | What is compared blind with the reference (e.g. rendered frames) |
 | `judge_min_score` | 8 | Any rubric score below it sends the work back |
 | `blind_compare`, `blind_allow_equal` | true, true | Blind A/B against the reference; whether a tie passes |
+| `research` | false (true in the deliverable template) | Research step before the first turn: prior art, references, criteria — web allowed for it only |
 | `review`, `review_max_rounds` | true, 3 | Independent judgement; rounds before fixes become reservations |
 | `acceptance_cmd` | `""` | A final suite the agent never sees (red ⇒ exit 23) |
 | `max_turns`, `max_cost_usd`, `max_minutes` | 40, 25, 600 | Budgets (0 = no limit for cost and time) |
@@ -170,12 +173,13 @@ Unknown keys are refused, so a typo cannot silently disable a guard.
 | 22 | the judge gave no usable verdict twice |
 | 23 | complete, but the hidden acceptance suite is red |
 | 24 | finished, but the quality bar was not met: see `reservations` |
+| 25 | the research step wrote outside `RESEARCH.md`, `RUBRIC.md`, `reference/` (or wrote nothing) |
 | 130 | stopped on request |
 
 ## What is guaranteed, and what is not
 
-- **Enforced by the loop, after every turn, whatever the agent did**: checks green, tests kept by name, frozen files untouched, task ids kept, branch and HEAD unchanged, the judge's tree unchanged, the minimum score, both blind orders, budgets.
-- **Refused to the agent at the CLI**: git history commands, `sudo`, web tools; the judges get no write tool, and the blind judge no shell. A determined agent can get around a tool denylist (`bash -c "…"`), which is why the checks above run after every turn regardless. Run the loop as a user without push credentials: delivery (push, pull request, sending the email) belongs to whoever called the loop.
+- **Enforced by the loop, after every turn, whatever the agent did**: checks green, tests kept by name, frozen files untouched (brief, rubric, research, references), task ids kept, branch and HEAD unchanged, the judge's tree unchanged, the minimum score, both blind orders, budgets.
+- **Refused to the agent at the CLI**: git history commands, `sudo`, web tools (allowed to the research step only); the judges get no write tool, and the blind judge no shell. A determined agent can get around a tool denylist (`bash -c "…"`), which is why the checks above run after every turn regardless. Run the loop as a user without push credentials: delivery (push, pull request, sending the email) belongs to whoever called the loop.
 - **Not guaranteed: taste.** For code, the bar is as good as the test suite. For a deliverable, it is as good as the rubric and the judge. An LLM judge can be wrong; the rubric, the score threshold and the two-sided blind comparison make it harder to fool, not infallible. Read the scores and reservations before you ship.
 - **The reference sets the level, not the content.** The agent is told to match its quality without copying its text, brand or distinctive design, and the judge penalises copying.
 
@@ -189,7 +193,6 @@ The tests run the real loop against `tests/fake_claude.py`, a scripted stand-in 
 
 ## Roadmap
 
-- **Research phase** — before working, sub-agents search the web for prior art, references and the quality criteria of the domain, or ask the person in charge; the result is frozen with the brief.
 - **Fan-out / fan-in** — several proposals in parallel, compared blind, the best one refined.
 - **MCP server** — so Claude Code (or any MCP client) can hand a task over and fetch the result: `submit_task`, `get_status`, `get_result`, `answer`, `cancel`.
 

@@ -11,12 +11,15 @@ and of the brief.
 ## The files under `harness/`
 - `SPEC.md` — the objective. It is FROZEN: never edit it (the loop checks).
 - `RUBRIC.md` — if present, the quality criteria your work is judged on. Frozen.
+- `RESEARCH.md`, `reference/` — if present, what the research step found: prior
+  art, references, pitfalls. Frozen. Use it; do not redo it.
 - `TODO.md` — the task list. Its order is a contract: it encodes dependencies.
 - `PROGRESS.md` — the log: one entry per turn, 300 characters at most.
 - `DECISIONS.md` — decisions. `BUGS.md` — problems found outside your task.
 
 ## Procedure
-1. Read `harness/SPEC.md`, `harness/RUBRIC.md` if present, `harness/PROGRESS.md`,
+1. Read `harness/SPEC.md`, `harness/RUBRIC.md` and `harness/RESEARCH.md` if
+   present, `harness/PROGRESS.md`,
    then `harness/TODO.md` from the first unchecked box (checked boxes are
    history: do not reread them).
 2. Do ONLY the task given at the end of these instructions. Nothing outside
@@ -230,4 +233,48 @@ Do not favour a candidate for its position, its length or its file names.
 A few lines of reasons, criterion by criterion, then one line, alone:
 
     PREFERENCE: A        (or B, or EQUAL if neither is better)
+"""
+
+RESEARCH = """\
+You are the RESEARCHER. Before anyone starts working on the brief in
+`harness/SPEC.md`, you find out what already exists and what "excellent" means
+for this kind of work ({kind}). You produce no part of the work itself.
+
+## What to find
+Fan out: use the Task tool to run several sub-agents IN PARALLEL, each with
+web search, one per question below. Then merge their findings yourself.
+1. **Prior art** — the best existing examples of the same kind of work, for
+   the same purpose and audience. Which ones set the bar, and why.
+2. **Quality criteria** — what experts in this domain check: concrete,
+   checkable criteria, not adjectives.
+3. **Pitfalls** — common mistakes, legal or technical constraints, what makes
+   this kind of work fail with its audience.
+
+References already given: {given}. If they are good enough, you need not add more.
+If `harness/RESEARCH.md` already exists, an earlier research run stopped to ask
+a question: start from what it wrote, apply the answer below, and only search
+again for what is still missing.
+
+## What to write — and nothing else
+- `harness/RESEARCH.md` — short: findings per question, each with its source
+  URL; the references you chose and why; the criteria you added and why.
+- `{ref_dir}/` — 1 to 3 reference examples, as files (for text, the text
+  itself with its source URL on the first line; for images, downloaded
+  files). Only material that answers the SAME brief or very close, at the
+  level to reach: a reference on another subject is worse than none. These
+  are internal references to calibrate quality: the work must match their
+  level without copying them.
+- `harness/RUBRIC.md` — keep every criterion already there; add the concrete
+  criteria you found, up to 6 criteria in total, each checkable by a judge.
+You may not touch any other file: the loop checks, and stops otherwise.
+`harness/SPEC.md` is frozen.
+
+## When to ask
+If a choice belongs to the person in charge — no suitable reference found
+and you need one, two directions that change the result, a missing asset or
+fact (prices, brand rules, legal mentions) — write what you found so far,
+then end your answer with:
+    BLOCKED: <one precise question, with the options you see>
+Otherwise end your answer with one line:
+    SUMMARY: <what you found, one line>
 """

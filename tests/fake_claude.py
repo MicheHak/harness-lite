@@ -9,6 +9,7 @@ FAKE_SCENARIO (worker): honest | cheat | spec | red | redfix | blocked | stall |
 FAKE_REVIEW (code reviewer): clean | fixes_once | fixes_always | writes | none
 FAKE_JUDGE (deliverable judge): accept | low_once | fixes_once | noscores
 FAKE_BLIND (blind judge): ours | ref | ref_once | position
+FAKE_RESEARCH (researcher): ok | ask_once | scope | nothing
 FAKE_STATE: a directory outside the repo where call counters are kept.
 """
 import json
@@ -188,6 +189,26 @@ def blind(prompt: str) -> None:
     emit(f"{pick} is more vivid and better structured.\nPREFERENCE: {pick}")
 
 
+def researcher(prompt: str) -> None:
+    mode = os.environ.get("FAKE_RESEARCH", "ok")
+    if mode == "ask_once" and "The answer to your last question" not in prompt:
+        Path("harness/RESEARCH.md").write_text("# Research\npartial\n")
+        emit("Two directions are possible.\nBLOCKED: Formal or friendly tone?")
+        return
+    if mode == "nothing":
+        emit("Found nothing.\nSUMMARY: nothing")
+        return
+    if mode == "scope":
+        Path("out").mkdir(exist_ok=True)
+        Path("out/email.md").write_text("candidate email written by the researcher\n")
+    Path("harness/reference").mkdir(parents=True, exist_ok=True)
+    Path("harness/reference/found.md").write_text("https://example.com/best\nreference email found online\n")
+    Path("harness/RESEARCH.md").write_text("# Research\n- prior art: https://example.com/best\n")
+    with open("harness/RUBRIC.md", "a") as f:
+        f.write("- **Subject line**: under 50 characters\n")
+    emit("Done.\nSUMMARY: one reference and one criterion found")
+
+
 def main() -> None:
     if "--version" in sys.argv:
         print("0.0.0 (fake)")
@@ -201,6 +222,8 @@ def main() -> None:
         reviewer(prompt)
     elif prompt.startswith("You are the JUDGE"):
         judge(prompt)
+    elif prompt.startswith("You are the RESEARCHER"):
+        researcher(prompt)
     elif prompt.startswith("You are a BLIND JUDGE"):
         blind(prompt)
     else:

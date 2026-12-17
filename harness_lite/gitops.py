@@ -31,6 +31,12 @@ def is_dirty(repo) -> bool:
     return bool(git(repo, "status", "--porcelain").strip())
 
 
+def changed_paths(repo) -> list[str]:
+    """Every modified, added or untracked file, one path each."""
+    out = git(repo, "status", "--porcelain", "-uall", "--no-renames")
+    return [line[3:].strip('"') for line in out.splitlines() if line.strip()]
+
+
 def tracked_status(repo) -> str:
     """Status of tracked files only: what a read-only reviewer must not change."""
     return git(repo, "status", "--porcelain", "--untracked-files=no")

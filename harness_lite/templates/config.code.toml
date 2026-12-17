@@ -34,4 +34,7 @@ protected_paths = []
 # Tools to refuse on top of the defaults (git history commands, sudo, web)
 extra_disallowed_tools = []
 allow_web = false
+# Research step before the first turn (web allowed for it only): prior art,
+# references, criteria. See README.
+research = false
 allow_main_branch = false
