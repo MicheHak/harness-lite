@@ -51,8 +51,10 @@ Requirements: Linux, Python ≥ 3.11, git, and the [`claude`](https://docs.claud
 
 ```bash
 git clone https://github.com/MicheHak/harness-lite.git ~/tools/harness-lite
-pip install -e ~/tools/harness-lite
+pipx install -e ~/tools/harness-lite        # or, in a virtualenv: pip install -e ~/tools/harness-lite
 ```
+
+No dependency to install: `PYTHONPATH=~/tools/harness-lite python3 -m harness_lite …` works as well.
 
 ### Code
 

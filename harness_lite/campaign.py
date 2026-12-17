@@ -83,6 +83,7 @@ class State:
     fail_streak: int = 0
     review_base: str = ""
     reviewed_done: list = field(default_factory=list)
+    committed_done: list = field(default_factory=list)
     review_owed: bool = False
     review_round: int = 0
     pending_fixes: str = ""
@@ -207,7 +208,9 @@ class Campaign:
         if not check_only:
             self._write_result(code, detail)
         mark = "✔" if code == 0 else "✖"
-        self.say(f"{mark} exit {code}: {EXIT.get(code, '?')}{' — ' + detail if detail else ''}")
+        reason = "preflight passed" if check_only and code == 0 else EXIT.get(code, "?")
+        detail = "" if check_only and code == 0 else detail
+        self.say(f"{mark} exit {code}: {reason}{' — ' + detail if detail else ''}")
         return code
 
     # ── preflight ───────────────────────────────────────────────────────────
@@ -258,6 +261,7 @@ class Campaign:
         st.seals = {p: _sha256(self.repo / p) for p in self._protected()}
         st.task_ids = ids
         st.reviewed_done = [t.id for t in tasks if t.done]
+        st.committed_done = list(st.reviewed_done)
         st.declared_drops = todo.declared_drops(self._todo_text())
         self.say(f"preflight: {cfg.kind}, {len(tasks)} task(s), {sum(t.done for t in tasks)} done, "
                  f"branch `{br}`, {len(st.seals)} frozen file(s)")
@@ -484,12 +488,18 @@ class Campaign:
 
     def _commit(self, run, tasks, wip: bool = False) -> None:
         st = self.st
-        newly = [t.id for t in tasks if t.done and t.id not in st.reviewed_done]
+        # Only the boxes checked by THIS turn, not everything awaiting review.
+        newly = [t.id for t in tasks if t.done and t.id not in st.committed_done]
+        st.committed_done = [t.id for t in tasks if t.done]
         summary = (run.summary if run else "") or "work recovered from an interrupted turn"
         ids = f" [{', '.join(newly)}]" if newly else ""
         prefix = "wip: " if wip else ""
-        st.head = gitops.commit_all(self.repo, f"{prefix}{summary}{ids}\n\nharness-lite turn {st.turns}")
-        self.say(f"✔ commit {st.head[:8]}: {prefix}{summary}{ids}")
+        title = f"{prefix}{summary}"
+        if len(title) > 90:
+            title = title[:87].rstrip() + "..."
+        body = f"{summary}\n\n" if len(f"{prefix}{summary}") > 90 else ""
+        st.head = gitops.commit_all(self.repo, f"{title}{ids}\n\n{body}harness-lite turn {st.turns}")
+        self.say(f"✔ commit {st.head[:8]}: {title}{ids}")
         self.event("commit", sha=st.head, tasks=newly, wip=wip)
         self.save()
 

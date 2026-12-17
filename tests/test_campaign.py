@@ -308,6 +308,12 @@ class DeliverableTest(unittest.TestCase):
     def test_reference_is_frozen(self):
         self.assertEqual(self.run_campaign("touchref"), 2)
 
+    def test_commit_titles_name_only_this_turns_tasks(self):
+        self.assertEqual(self.run_campaign(judge="fixes_once"), 0)
+        titles = subprocess.run(["git", "log", "--format=%s", "main..HEAD"], cwd=self.repo,
+                                capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual(titles, ["apply the judge's fixes", "write part T2 [T2]", "write part T1 [T1]"])
+
     def test_red_checks_keep_work_in_progress(self):
         # The deliverable is missing before the first turn: no green preflight needed.
         self.assertEqual(self.run_campaign(judge="fixes_once"), 0)
