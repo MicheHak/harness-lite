@@ -1,4 +1,4 @@
-"""harness-lite command line: init, check, run, status, stop."""
+"""harness-lite command line: init, check, run, status, stop, mcp."""
 from __future__ import annotations
 
 import argparse
@@ -105,10 +105,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--answer", default="", help="answer to the agent's BLOCKED question")
     p.add_argument("--quiet", action="store_true")
     sub.add_parser("codes", help="list the exit codes")
+    sub.add_parser("mcp", help="serve the MCP tools on stdio (submit_task, get_status, get_result...)")
     a = ap.parse_args(argv)
     if a.cmd == "codes":
         for code, text in EXIT.items():
             print(f"{code:>4}  {text}")
+        return 0
+    if a.cmd == "mcp":
+        from .mcp import Server
+        Server().serve()
         return 0
     repo = Path(a.repo).resolve()
     if a.cmd == "init":

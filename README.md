@@ -107,6 +107,26 @@ harness-lite codes      # what each exit code means
 
 The engine is installed once; a project only holds its `harness/` folder. Runtime files go to `harness/logs/` (git-ignored): `result.json`, `state.json`, one transcript per turn and per judgement, the blind comparisons, `loop.log`, `events.jsonl`.
 
+## From Claude Code: the MCP server
+
+`harness-lite mcp` serves the engine as MCP tools over stdio, so Claude Code (or any MCP client) can hand a task over and fetch the result when it is done. On the machine that runs the campaigns, Claude Code must be installed and logged in; nothing else to set up.
+
+```bash
+claude mcp add harness-lite -- harness-lite mcp                    # engine on this machine
+claude mcp add harness-lite -- ssh -T my-vps harness-lite mcp      # engine on a VPS: ssh is the authentication
+```
+
+| Tool | What it does |
+|---|---|
+| `submit_task` | Brief, kind, deliverables, optional rubric, references, tasks, checks, `research`, `proposals`, budget. Creates a workspace, starts the campaign in the background, returns a `task_id`. For code, `repo` (a git URL or a path on the server) is cloned onto a `harness/<task_id>` branch. |
+| `get_status` | `running`, `blocked` (with the question), or `finished` (with the exit code); turns, cost, the last log lines. |
+| `get_result` | The `result.json` above, plus each deliverable's text inline (files over 200 kB or binary: their path on the server) and, for code, the diff of the work without `harness/`. |
+| `answer` | Answers a blocked task's question; the campaign resumes. |
+| `cancel` | Stops a running task. Its work so far stays committed. |
+| `list_tasks` | Every task, most recent first. |
+
+Then, in Claude Code: *"Hand this to harness-lite: a launch email for…, with this reference. Tell me when it is done."* Workspaces live in `~/.harness-lite/tasks/<task_id>` (or `$HARNESS_LITE_HOME`); a campaign runs as a detached process, so it survives the end of the ssh session. The engine never pushes: delivering the result (a PR, a mail) is the caller's job.
+
 ## `result.json`
 
 Written at every stop, for whoever handed the task over — a person, a script, or another agent:
@@ -196,7 +216,8 @@ The tests run the real loop against `tests/fake_claude.py`, a scripted stand-in 
 
 ## Roadmap
 
-- **MCP server** — so Claude Code (or any MCP client) can hand a task over and fetch the result: `submit_task`, `get_status`, `get_result`, `answer`, `cancel`.
+- **Remote MCP over HTTP**, for clients that cannot run a command (claude.ai connectors).
+- **Fan-out beyond the first task**, and passing the dropped proposals' best ideas to the winner.
 
 ## License
 
